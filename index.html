@@ -19,7 +19,9 @@ html{-webkit-text-size-adjust:100%;text-size-adjust:100%;-webkit-tap-highlight-c
 body{margin:0;background:var(--bg);background:radial-gradient(900px 420px at 50% -140px,color-mix(in srgb,var(--mode) 13%,transparent),transparent) no-repeat,var(--bg);color:var(--ink);font:16px/1.5 var(--body);-webkit-font-smoothing:antialiased;padding-block:max(20px,env(safe-area-inset-top,0px)) max(32px,env(safe-area-inset-bottom,0px));padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
 body[data-mode="focus"]{--mode:var(--focus)}body[data-mode="short"]{--mode:var(--short)}body[data-mode="long"]{--mode:var(--long)}
 .wrap{max-width:560px;margin:0 auto;display:flex;flex-direction:column;gap:16px}
-@media (min-width:960px){.wrap{max-width:1080px;display:grid;grid-template-columns:minmax(0,480px) minmax(0,1fr);column-gap:24px;row-gap:16px;align-items:start}.wrap>.head{grid-column:1/-1}.wrap>.timer{grid-column:1;grid-row:2}.wrap>.set{grid-column:1;grid-row:3}.wrap>.ch{grid-column:2;grid-row:2/span 2;position:sticky;top:20px}}
+body[data-view="timer"] .ch{display:none}
+body[data-view="focus"] .timer,body[data-view="focus"] .set{display:none}
+@media (min-width:960px){.wrap{max-width:1000px;display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);column-gap:24px;row-gap:16px;align-items:start}.wrap>.head,.wrap>.nav{grid-column:1/-1}.wrap>.timer{grid-column:1}.wrap>.set{grid-column:2}.wrap>.ch{grid-column:1/-1;width:100%;max-width:760px;justify-self:center;box-sizing:border-box}}
 @media (min-width:640px){.card{padding:24px}}
 h1,h2{margin:0;text-wrap:balance}
 button,select,input{font:inherit;color:inherit}
@@ -31,7 +33,7 @@ button:active{transform:scale(.97)}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 </style>
 </head>
-<body data-mode="focus">
+<body data-mode="focus" data-view="timer">
 <div class="wrap">
 
 <style>
@@ -42,6 +44,16 @@ button:active{transform:scale(.97)}
   <h1>Pomodoro focus timer</h1>
   <p>Start small. Three minutes of reading counts.</p>
 </header>
+
+<style>
+.nav{display:flex;gap:4px;background:var(--soft);padding:4px;border-radius:14px}
+.nav button{flex:1;min-width:0;white-space:nowrap;border:0;background:transparent;padding:12px 8px;border-radius:11px;cursor:pointer;font-weight:700;color:var(--muted);min-height:48px;font-variant-numeric:tabular-nums}
+.nav button[aria-selected="true"]{background:var(--surface);color:var(--ink);box-shadow:0 0 0 1px var(--line),0 4px 12px -6px rgba(20,40,35,.25)}
+</style>
+<nav class="nav" role="tablist" aria-label="Pages">
+  <button role="tab" data-v="timer" id="navTimer" aria-selected="true">Timer</button>
+  <button role="tab" data-v="focus" id="navFocus" aria-selected="false">Focus time</button>
+</nav>
 
 <style>
 .timer{display:flex;flex-direction:column;align-items:center;gap:16px}
@@ -209,6 +221,7 @@ var fmt=function(min){min=Math.round(min);if(min<60)return min+" min";var h=Math
 
 /* ---------- timer state ---------- */
 var mode="focus",running=false,endAt=0,remMs=dur("focus"),lastCredit=0,cycle=0,tick=null,wake=null,dirty={},dbh=null,chain=Promise.resolve(),lastChart=0,lastFlush=0;
+var view="timer";
 var CIRC=2*Math.PI*100;
 $("arc").style.strokeDasharray=CIRC;
 
@@ -231,6 +244,7 @@ function renderTimer(){
   var ms=running?Math.max(0,endAt-Date.now()):remMs,sec=Math.ceil(ms/1000);
   var txt=pad(Math.floor(sec/60))+":"+pad(sec%60);
   $("time").textContent=txt;
+  $("navTimer").textContent=(running&&view==="focus")?"Timer "+txt:"Timer";
   $("arc").style.strokeDashoffset=CIRC*(1-ms/dur(mode));
   document.title=running?txt+" · "+LABEL[mode]:"Pomodoro focus timer";
 }
@@ -389,6 +403,7 @@ function renderStats(){
   $("stats").innerHTML=cells.map(function(c){return'<div class="stat"><small>'+c[0]+"</small><b>"+esc(c[1])+"</b></div>"}).join("");
 }
 function renderCharts(){
+  if(view!=="focus")return;
   series=build(range);renderStats();
   var W=360,H=220,L=34,R=6,T=22,B=40,pw=W-L-R,ph=H-T-B,n=series.length;
   var mx=niceMax(Math.max.apply(null,series.map(function(p){return p.m}).concat([1])));
@@ -451,7 +466,22 @@ function syncDb(){
   }).catch(function(){});
 }
 
-loadInputs();setSaveNote();renderAll();syncDb();
+function setView(v,fromHash){
+  v=v==="focus"?"focus":"timer";
+  if(v===view&&document.body.dataset.view===v)return;
+  view=v;document.body.dataset.view=v;
+  document.querySelectorAll(".nav button").forEach(function(b){b.setAttribute("aria-selected",b.dataset.v===v?"true":"false")});
+  if(!fromHash){try{location.hash=v==="focus"?"focus-time":"timer"}catch(e){}}
+  renderTimer();renderCharts();
+  try{window.scrollTo(0,0)}catch(e){}
+}
+document.querySelectorAll(".nav button").forEach(function(b){b.addEventListener("click",function(){setView(b.dataset.v)})});
+window.addEventListener("hashchange",function(){setView(location.hash==="#focus-time"?"focus":"timer",true)});
+
+loadInputs();setSaveNote();
+view=location.hash==="#focus-time"?"focus":"timer";document.body.dataset.view=view;
+document.querySelectorAll(".nav button").forEach(function(b){b.setAttribute("aria-selected",b.dataset.v===view?"true":"false")});
+renderAll();syncDb();
 })();
 </script>
 </body>
